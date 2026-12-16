@@ -1,5 +1,6 @@
 import numpy as np
-from scipy import sparse
+from scipy import linalg, sparse
+from scipy.stats import norm
 
 
 def gauss_nodes(n):
@@ -74,7 +75,7 @@ def bilinear(g, F, a, b):
 
 
 def solve_mixture(mus, pis, rho, c, lo=-10.0, hi=10.0, step=0.125, nodes=20,
-                  tol=1e-11, max_iter=50000):
+                  tol=1e-11, max_iter=50000, gs=(1.0, 1.0)):
     g = np.arange(lo, hi + step / 2, step)
     n = len(g)
     A, B = np.meshgrid(g, g, indexing="ij")
@@ -104,7 +105,7 @@ def solve_mixture(mus, pis, rho, c, lo=-10.0, hi=10.0, step=0.125, nodes=20,
                           shape=(n * n, n * n))
     O = np.exp(a) + np.exp(b)
     stop = 1.0 / (1.0 + O)
-    run = c * O / (1.0 + O)
+    run = c * (gs[0] * np.exp(a) + gs[1] * np.exp(b)) / (1.0 + O)
     V, iters = _value_iteration(P, stop, run, tol, max_iter)
     D = (run + P @ V - stop).reshape(n, n)
     V2 = V.reshape(n, n)
@@ -116,3 +117,32 @@ def solve_mixture(mus, pis, rho, c, lo=-10.0, hi=10.0, step=0.125, nodes=20,
         v0 += cw * w @ bilinear(g, V2, a0 + mus[0] * x - 0.5 * mus[0] ** 2,
                                 b0 + mus[1] * x - 0.5 * mus[1] ** 2)
     return dict(g=g, V=V2, D=D, risk=float(min(1.0, v0)), iters=iters)
+
+
+def _kernel(u, src, rho_hat, mu_hat, m, b, h):
+    mean = hazard(src, rho_hat) + mu_hat * m - 0.5 * mu_hat ** 2
+    edges = np.concatenate([u[:-1] + h / 2, [b]])
+    cdf = norm.cdf((edges[None, :] - mean[:, None]) / mu_hat)
+    P = np.diff(np.concatenate([np.zeros((len(src), 1)), cdf], axis=1), axis=1)
+    return P, 1.0 - cdf[:, -1]
+
+
+def eval_threshold(mu_hat, rho_hat, b, mus, rho, h=0.05, lo=-14.0):
+    u = np.arange(lo, b - h / 2, h)
+    if len(u) < 2:
+        u = np.array([lo, b - h])
+    src = np.concatenate([[-np.inf], u])
+    P0, s0 = _kernel(u, src, rho_hat, mu_hat, 0.0, b, h)
+    I = np.eye(len(src))
+    M0 = np.zeros((len(src), len(src)))
+    M0[:, 1:] = (1 - rho) * P0
+    A0 = I - M0
+    fac = linalg.lu_factor(A0)
+    F = linalg.lu_solve(fac, (1 - rho) * s0)
+    delays = []
+    for mu in np.atleast_1d(mus):
+        Pm, _ = _kernel(u, src, rho_hat, mu_hat, mu, b, h)
+        N = np.linalg.solve(np.eye(len(u)) - Pm[1:], np.ones(len(u)))
+        G = linalg.lu_solve(fac, rho * (Pm @ N))
+        delays.append(G[0])
+    return float(F[0]), np.array(delays)

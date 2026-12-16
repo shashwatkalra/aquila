@@ -81,8 +81,32 @@ class Ewma2:
         return np.stack([detect.ewma(x, l) for l in self.lams], axis=2)
 
 
+class NormWindow:
+    uses_y = True
+    cuts = -2.0 * np.log([0.75, 0.5, 0.25])
+
+    def __init__(self, window=4):
+        self.window = window
+        self.grid = Grid([0.0] * window, [4.0] * window, [4] * window)
+
+    def level(self, x, y):
+        return np.searchsorted(self.cuts, x * x + y * y).astype(float)
+
+    def init(self, n):
+        return np.zeros((n, self.window))
+
+    def step(self, f, x, y):
+        return np.concatenate([f[:, 1:], self.level(x, y)[:, None]], axis=1)
+
+    def path(self, x, y):
+        q = self.level(x, y)
+        n, H = q.shape
+        pad = np.concatenate([np.zeros((n, self.window - 1)), q], axis=1)
+        return np.stack([pad[:, i:i + H] for i in range(self.window)], axis=2)
+
+
 def train(feat, c, rho, mus, pis, seed, n_env=2048, n_steps=8000, tail=40,
-          power=0.7):
+          power=0.7, damage=False):
     rng = np.random.default_rng(seed)
     nS = feat.grid.n_states
     Qs = np.ones(nS)
@@ -103,9 +127,13 @@ def train(feat, c, rho, mus, pis, seed, n_env=2048, n_steps=8000, tail=40,
         stop_t = (~post).astype(float)
         k = k + 1
         x = rng.standard_normal(n_env) + mu * (tau <= k)
-        f = feat.step(f, x)
+        if getattr(feat, "uses_y", False):
+            f = feat.step(f, x, rng.standard_normal(n_env))
+        else:
+            f = feat.step(f, x)
         s1 = feat.grid.index(f)
-        cont_t = c * post + np.minimum(Qs[s1], Qc[s1])
+        cost = c * mu * mu if damage else c
+        cont_t = cost * post + np.minimum(Qs[s1], Qc[s1])
         cnt = np.bincount(s, minlength=nS)
         m = cnt > 0
         N[m] += cnt[m]
@@ -152,7 +180,10 @@ def train_egreedy(feat, c, rho, mus, pis, seed, eps=0.1, n_env=2048, n_steps=800
         Qs[m] += (np.bincount(ss, (~post[stop]).astype(float), nS)[m] - cnt[m] * Qs[m]) / Ns[m]
         k = k + 1
         x = rng.standard_normal(n_env) + mu * (tau <= k)
-        f = feat.step(f, x)
+        if getattr(feat, "uses_y", False):
+            f = feat.step(f, x, rng.standard_normal(n_env))
+        else:
+            f = feat.step(f, x)
         s1 = feat.grid.index(f)
         go = ~stop
         sc = s[go]
@@ -177,8 +208,8 @@ def policy(Qs, Qc, N):
     return (Qs < Qc) & (N > 0)
 
 
-def alarm_times(feat, pol, x):
-    F = feat.path(x)
+def alarm_times(feat, pol, x, y=None):
+    F = feat.path(x) if y is None else feat.path(x, y)
     n, H, d = F.shape
     s = feat.grid.index(F.reshape(n * H, d)).reshape(n, H)
     return detect.first_alarm(pol[s])
