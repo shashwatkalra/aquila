@@ -81,7 +81,7 @@ def robust(r, put):
     def ex(seeds, get):
         return [100.0 * (get(s) - s["exact"]["risk"]) / s["exact"]["risk"] for s in seeds]
 
-    put("RobNTest", "%d" % r["n_test"])
+    put("RobNTest", "{:,}".format(r["n_test"]))
     put("RobEps", "%g" % r["eps"])
     tags = {"true": "True", "rho_lo": "RhoLo", "rho_hi": "RhoHi", "mu_lo": "MuLo", "mu_hi": "MuHi"}
     for name, tag in tags.items():
@@ -120,7 +120,7 @@ def game(r, put):
     put("GameMuMin", "%g" % MS.min())
     put("GameMuMax", "%g" % MS.max())
     put("GameNMu", "%d" % len(MS))
-    put("GameNTest", "%d" % r["n_test"])
+    put("GameNTest", "{:,}".format(r["n_test"]))
     kr = np.array(r["known_risk"])
     put("GameKnownMax", "%.4f" % kr.max())
     put("GameKnownMin", "%.4f" % kr.min())
@@ -187,6 +187,27 @@ def game(r, put):
         best = min(np.mean(W), max(r["best_1d"]["R"]))
         put("GameUp", "%.4f" % best)
         put("GameGap", "%.1f" % (100 * (best - low) / low))
+    ewma = ["ewma_nom", "ewma_lfp", "ewma_uni"]
+    p = os.path.join(RESULTS, "game_robust.json")
+    if os.path.exists(p):
+        g = load_json("game_robust.json")
+        G = g["seeds"]
+        put("GameRobPairDev", "%g" % max(s["pair_dev"] for s in G))
+        for d, tag in (("rule_rob", "Rule"), ("belief_rob", "Belief"), ("ewma_rob", "Ewma")):
+            W = [max(s[d]["R"]) for s in G]
+            put("GameRob" + tag + "Worst", ms(W, "%.4f"))
+            put("GameRob" + tag + "Ex", ms([100 * (x - low) / low for x in W]))
+            put("GameRob" + tag + "ExMean", m1([100 * (x - low) / low for x in W]))
+            br = sorted(set(float(MS[int(np.argmax(s[d]["R"]))]) for s in G))
+            put("GameRob" + tag + "BrSeeds", "%g" % br[0] if len(br) == 1 else "%g--%g" % (br[0], br[-1]))
+        put("GameRobBeliefVsRule", ms([100 * (max(s["belief_rob"]["R"]) - max(s["rule_rob"]["R"]))
+                                        / max(s["rule_rob"]["R"]) for s in G]))
+    exs = [np.mean([100 * (max(s[d]["R"]) - low) / low for s in S]) for d in ewma]
+    if os.path.exists(p):
+        exs.append(np.mean([100 * (max(s["ewma_rob"]["R"]) - low) / low for s in G]))
+    put("GameEwmaExMin", "%.1f" % min(exs))
+    put("GameEwmaExMax", "%.1f" % max(exs))
+    put("GameNEwma", "%d" % len(exs))
 
 
 def kurt(r, put):
@@ -197,6 +218,7 @@ def kurt(r, put):
             if d not in S[0]:
                 continue
             put("Kurt" + tag + dt + "Ex", ms(excess(S, d)))
+            put("Kurt" + tag + dt + "ExMean", m1(excess(S, d)))
             put("Kurt" + tag + dt + "Ratio", "%.1f" % np.mean([s[d]["risk"] / s["exact"]["risk"] for s in S]))
             put("Kurt" + tag + dt + "Fa", "%.1f" % (100 * np.mean([s[d]["fa"] for s in S])))
             put("Kurt" + tag + dt + "Delay", "%.0f" % np.mean([s[d]["delay"] for s in S]))

@@ -14,6 +14,7 @@
     python run_robust.py
     python run_game.py
     python run_game_upper.py
+    python run_game_robust.py
     python run_kurt.py
     python make_numbers.py
     python make_figures.py

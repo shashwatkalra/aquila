@@ -120,7 +120,7 @@ def fig_unknown():
     b.set_yticklabels([n for _, n in names], fontsize=6.5)
     b.set_xscale("symlog", linthresh=10)
     b.set_xlim(-1, 600)
-    b.set_xlabel("excess Bayes risk over exact optimum (%)")
+    b.set_xlabel("excess Bayes risk over exact optimum (%, symlog axis)")
     b.set_title(r"(b) $\mu\in\{0.5, 2\}$, $c$=0.01 (5 seeds; purple = RL)", fontsize=8)
     fig.tight_layout()
     fig.savefig(os.path.join(FIGURES, "fig_unknown.pdf"))
@@ -149,6 +149,11 @@ def fig_game():
         R = np.array([s[d]["R"] for s in S])
         a.errorbar(MS, R.mean(axis=0), yerr=R.std(axis=0, ddof=1), fmt=ls, color=col, lw=1.2,
                    elinewidth=0.6, label=lab)
+    if os.path.exists(os.path.join(os.path.dirname(FIGURES), "results", "game_robust.json")):
+        g = load_json("game_robust.json")
+        R = np.array([s["belief_rob"]["R"] for s in g["seeds"]])
+        a.errorbar(MS, R.mean(axis=0), yerr=R.std(axis=0, ddof=1), fmt=":", color=COL[5], lw=1.5,
+                   elinewidth=0.6, label="Q-learn, robust 2-D belief")
     a.set_xlabel(r"attack magnitude $\mu$ chosen by the attacker")
     a.set_ylabel(r"$R(T,\mu)$")
     a.set_ylim(0.08, 0.2)
