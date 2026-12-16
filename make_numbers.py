@@ -115,6 +115,88 @@ def robust(r, put):
             put(tag + dt + "Ex", ms(ex(S, lambda s: s[d]["risk"])))
 
 
+def game(r, put):
+    MS = np.array(r["ms"])
+    put("GameMuMin", "%g" % MS.min())
+    put("GameMuMax", "%g" % MS.max())
+    put("GameNMu", "%d" % len(MS))
+    put("GameNTest", "%d" % r["n_test"])
+    kr = np.array(r["known_risk"])
+    put("GameKnownMax", "%.4f" % kr.max())
+    put("GameKnownMin", "%.4f" % kr.min())
+    put("GameMuZero", "%g" % r["mu0"])
+    put("GameMuOne", "%g" % r["mu1"])
+    put("GamePointWorst", "%.4f" % max(r["point_rule"]["R"]))
+    low = r["lfp"]["risk"]
+    put("GameLow", "%.4f" % low)
+    put("GameLfpW", "%.3f" % r["lfp"]["w"])
+    put("GameLfpWlo", "%.3f" % (1 - r["lfp"]["w"]))
+    put("GamePointGain", "%.2f" % (100 * (low - kr.max()) / kr.max()))
+
+    def ex_exact(R):
+        return "%.1f" % (100 * (max(R) - low) / low)
+
+    for key_, tag in (("nominal", "Nom"), ("nominal_bayes", "NomBayes"), ("best_1d", "Best")):
+        d = r[key_]
+        R = np.array(d["R"])
+        put("Game" + tag + "Worst", "%.4f" % R.max())
+        put("Game" + tag + "Ex", ex_exact(R))
+        put("Game" + tag + "Br", "%g" % MS[int(np.argmax(R))])
+        put("Game" + tag + "Thr", "%.2f" % d["b"])
+        put("Game" + tag + "Pfa", "%.3f" % d["pfa"])
+    put("GameBestMu", "%g" % r["best_1d"]["mu_hat"])
+    put("GamePointEx", ex_exact(r["point_rule"]["R"]))
+    put("GameBestMin", "%.4f" % min(r["best_1d"]["R"]))
+    put("GameNomAtOne", "%.4f" % r["nominal_bayes"]["R"][int(np.argmin(abs(MS - 1.0)))])
+    put("GamePointRuleBr", "%g" % MS[int(np.argmax(r["point_rule"]["R"]))])
+    S = r["seeds"]
+    names = {"lfp_rule": "Lfp", "nominal": "NomMC", "best_1d": "BestMC", "chi2": "Chi",
+             "ewma_nom": "EwmaNom", "ewma_lfp": "EwmaLfp", "ewma_uni": "EwmaUni",
+             "belief_lfp": "BeliefLfp"}
+    for d, tag in names.items():
+        W = [max(s[d]["R"]) for s in S]
+        put("Game" + tag + "Worst", ms(W, "%.4f"))
+        put("Game" + tag + "Ex", ms([100 * (x - low) / low for x in W]))
+        Rm = np.mean([s[d]["R"] for s in S], axis=0)
+        put("Game" + tag + "Br", "%g" % MS[int(np.argmax(Rm))])
+    i1 = int(np.argmin(abs(MS - 1.0)))
+    put("GameEwmaNomAtOne", ms([s["ewma_nom"]["R"][i1] for s in S], "%.4f"))
+    for m, tag in ((r["lfp"]["mus"][0], "Hi"), (r["lfp"]["mus"][1], "Lo")):
+        i = int(np.argmin(abs(MS - m)))
+        put("GameLfpAt" + tag, ms([s["lfp_rule"]["R"][i] for s in S], "%.4f"))
+    dev = []
+    for d in ("nominal", "best_1d"):
+        mc = np.mean([s[d]["R"] for s in S], axis=0)
+        dev.append(np.max(np.abs(mc - np.array(r[d]["R"])) / np.array(r[d]["R"])))
+    put("GameExactMCdev", "%.1f" % (100 * max(dev)))
+    p = os.path.join(RESULTS, "game_upper.json")
+    if os.path.exists(p):
+        u = load_json("game_upper.json")
+        W = [max(s["R"]) for s in u["seeds"]]
+        put("GameUpWorst", ms(W, "%.4f"))
+        put("GameUpEx", ms([100 * (x - low) / low for x in W]))
+        Rm = np.mean([s["R"] for s in u["seeds"]], axis=0)
+        put("GameUpBr", "%g" % MS[int(np.argmax(Rm))])
+        put("GameUpMuLo", "%g" % u["best"]["mus"][0])
+        put("GameUpMuHi", "%g" % u["best"]["mus"][1])
+        put("GameUpW", "%g" % u["best"]["w"])
+        put("GameUpNCand", "%d" % len(u["candidates"]))
+        put("GameUpStep", "%g" % u["step"])
+        best = min(np.mean(W), max(r["best_1d"]["R"]))
+        put("GameUp", "%.4f" % best)
+        put("GameGap", "%.1f" % (100 * (best - low) / low))
+
+
+def kurt(r, put):
+    for name, tag in (("known", "Known"), ("mix", "Mix")):
+        S = r["settings"][name]["seeds"]
+        for d, dt in (("kurt", ""), ("kurt_eg", "Eg")):
+            put("Kurt" + tag + dt + "Ex", ms(excess(S, d)))
+            put("Kurt" + tag + dt + "Ratio", "%.1f" % np.mean([s[d]["risk"] / s["exact"]["risk"] for s in S]))
+            put("Kurt" + tag + dt + "Fa", "%.1f" % (100 * np.mean([s[d]["fa"] for s in S])))
+            put("Kurt" + tag + dt + "Delay", "%.0f" % np.mean([s[d]["delay"] for s in S]))
+
+
 def main():
     lines = ["% written by make_numbers.py from results/*.json; do not edit"]
 
@@ -203,6 +285,27 @@ def main():
     p = os.path.join(RESULTS, "robust.json")
     if os.path.exists(p):
         robust(load_json("robust.json"), put)
+
+    p = os.path.join(RESULTS, "game.json")
+    if os.path.exists(p):
+        game(load_json("game.json"), put)
+
+    p = os.path.join(RESULTS, "kurt.json")
+    if os.path.exists(p):
+        kurt(load_json("kurt.json"), put)
+
+    p = os.path.join(RESULTS, "robust.json")
+    if os.path.exists(p):
+        r = load_json("robust.json")
+        rh = r["misspec"]["configs"]["rho_lo"][1]
+        rt = r["misspec"]["rho"]
+        put("MsShift", "%.2f" % np.log(rt / rh))
+        put("MsDrift", "%.4f" % np.log((1 - rh) / (1 - rt)))
+        kb = os.path.join(RESULTS, "known_m1_c01.json")
+        if os.path.exists(kb):
+            cd = np.mean([s["exact"]["cond_delay"] for s in load_json("known_m1_c01.json")["seeds"]])
+            put("MsEpsEst", "%.2f" % (np.log((1 - rh) / (1 - rt)) * (cd + 1)))
+        put("MsDriftHi", "%.2f" % np.log((1 - rt) / (1 - r["misspec"]["configs"]["rho_hi"][1])))
 
     p = os.path.join(RESULTS, "grid.json")
     if os.path.exists(p):

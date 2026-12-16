@@ -128,8 +128,42 @@ def fig_unknown():
     plt.close(fig)
 
 
+def fig_game():
+    r = load_json("game.json")
+    MS = np.array(r["ms"])
+    S = r["seeds"]
+    fig, a = plt.subplots(1, 1, figsize=(3.3, 2.35))
+    a.plot(MS, r["known_risk"], ":", color=GREY, lw=1.2, label=r"Bayes risk if $\mu$ were known")
+    a.axhline(r["lfp"]["risk"], color=INK, ls="--", lw=1.0, label="lower bound on game value")
+    a.plot(MS, r["nominal"]["R"], "-", color=COL[0], label=r"Shiryaev $\hat\mu$=1, minimax thr. (exact)")
+    a.plot(MS, r["best_1d"]["R"], "-", color=COL[1],
+           label=r"best 1-D rule, $\hat\mu$=%g (exact)" % r["best_1d"]["mu_hat"])
+    if os.path.exists(os.path.join(os.path.dirname(FIGURES), "results", "game_upper.json")):
+        u = load_json("game_upper.json")
+        R = np.array([s["R"] for s in u["seeds"]])
+        a.errorbar(MS, R.mean(axis=0), yerr=R.std(axis=0, ddof=1), fmt="-", color=COL[2], lw=1.5,
+                   elinewidth=0.6, label="robust 2-D Bayes rule (MC)")
+    for d, col, ls, lab in (("ewma_nom", COL[6], "-", r"Q-learn EWMA, trained $\mu$=1"),
+                            ("ewma_lfp", COL[7], "--", "Q-learn EWMA, trained on LFP"),
+                            ("ewma_uni", COL[4], "-.", "Q-learn EWMA, trained uniform")):
+        R = np.array([s[d]["R"] for s in S])
+        a.errorbar(MS, R.mean(axis=0), yerr=R.std(axis=0, ddof=1), fmt=ls, color=col, lw=1.2,
+                   elinewidth=0.6, label=lab)
+    a.set_xlabel(r"attack magnitude $\mu$ chosen by the attacker")
+    a.set_ylabel(r"$R(T,\mu)$")
+    a.set_ylim(0.08, 0.2)
+    a.set_title(r"(5 seeds; $\rho$=%g, $c$=%g, damage $\propto\mu^2$)" % (r["rho"], r["c"]), fontsize=7)
+    a.legend(fontsize=5, loc="upper center", ncol=2, columnspacing=0.8, handlelength=1.8)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIGURES, "fig_game.pdf"))
+    fig.savefig(os.path.join(FIGURES, "fig_game.png"), dpi=150)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     os.makedirs(FIGURES, exist_ok=True)
     fig_known()
     fig_unknown()
+    if os.path.exists(os.path.join(os.path.dirname(FIGURES), "results", "game.json")):
+        fig_game()
     print("figures written")
