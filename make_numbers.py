@@ -159,6 +159,8 @@ def game(r, put):
         put("Game" + tag + "Ex", ms([100 * (x - low) / low for x in W]))
         Rm = np.mean([s[d]["R"] for s in S], axis=0)
         put("Game" + tag + "Br", "%g" % MS[int(np.argmax(Rm))])
+        br = sorted(set(float(MS[int(np.argmax(s[d]["R"]))]) for s in S))
+        put("Game" + tag + "BrSeeds", "%g" % br[0] if len(br) == 1 else "%g--%g" % (br[0], br[-1]))
     i1 = int(np.argmin(abs(MS - 1.0)))
     put("GameEwmaNomAtOne", ms([s["ewma_nom"]["R"][i1] for s in S], "%.4f"))
     for m, tag in ((r["lfp"]["mus"][0], "Hi"), (r["lfp"]["mus"][1], "Lo")):
@@ -190,7 +192,10 @@ def game(r, put):
 def kurt(r, put):
     for name, tag in (("known", "Known"), ("mix", "Mix")):
         S = r["settings"][name]["seeds"]
-        for d, dt in (("kurt", ""), ("kurt_eg", "Eg")):
+        for d, dt in (("kurt", ""), ("kurt_eg", "Eg"), ("kurt8", "Eight"), ("signed", "Signed"),
+                      ("enorm", "Enorm"), ("enorm_eg", "EnormEg")):
+            if d not in S[0]:
+                continue
             put("Kurt" + tag + dt + "Ex", ms(excess(S, d)))
             put("Kurt" + tag + dt + "Ratio", "%.1f" % np.mean([s[d]["risk"] / s["exact"]["risk"] for s in S]))
             put("Kurt" + tag + dt + "Fa", "%.1f" % (100 * np.mean([s[d]["fa"] for s in S])))

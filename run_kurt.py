@@ -34,13 +34,16 @@ def main():
                 a, b = detect.mixture(xs, mus, pis, RHO)
                 T = detect.first_alarm(bayes.bilinear(dp["g"], dp["D"], a, b) >= 0)
             res = dict(seed=seed, exact=risk(T, taus))
-            ft = rl.NormWindow()
-            for tag, eps in (("kurt", None), ("kurt_eg", EPS)):
+            runs = (("kurt", rl.NormWindow(), None), ("kurt_eg", rl.NormWindow(), EPS),
+                    ("kurt8", rl.NormWindow(levels=8), None), ("signed", rl.SignedWindow(), None),
+                    ("enorm", rl.EwmaNorm(), None), ("enorm_eg", rl.EwmaNorm(), EPS))
+            for tag, ft, eps in runs:
                 if eps is None:
                     Qs, Qc, N = rl.train(ft, C, RHO, mus, pis, seed=7000 + 10 * si + seed)
                 else:
                     Qs, Qc, N = rl.train_egreedy(ft, C, RHO, mus, pis, seed=7000 + 10 * si + seed, eps=eps)
-                res[tag] = risk(rl.alarm_times(ft, rl.policy(Qs, Qc, N), xs, ys), taus)
+                yy = ys if getattr(ft, "uses_y", False) else None
+                res[tag] = risk(rl.alarm_times(ft, rl.policy(Qs, Qc, N), xs, yy), taus)
             seeds.append(res)
             print(name, seed, {k: round(v["risk"], 4) for k, v in res.items() if isinstance(v, dict)},
                   round(time.time() - t0, 1), flush=True)
