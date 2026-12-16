@@ -83,11 +83,11 @@ class Ewma2:
 
 class NormWindow:
     uses_y = True
-    cuts = -2.0 * np.log([0.75, 0.5, 0.25])
 
-    def __init__(self, window=4):
+    def __init__(self, window=4, levels=4):
         self.window = window
-        self.grid = Grid([0.0] * window, [4.0] * window, [4] * window)
+        self.cuts = -2.0 * np.log(1.0 - np.arange(1, levels) / levels)
+        self.grid = Grid([0.0] * window, [float(levels)] * window, [levels] * window)
 
     def level(self, x, y):
         return np.searchsorted(self.cuts, x * x + y * y).astype(float)
@@ -103,6 +103,55 @@ class NormWindow:
         n, H = q.shape
         pad = np.concatenate([np.zeros((n, self.window - 1)), q], axis=1)
         return np.stack([pad[:, i:i + H] for i in range(self.window)], axis=2)
+
+
+class SignedWindow(NormWindow):
+    uses_y = False
+
+    def __init__(self, window=4):
+        NormWindow.__init__(self, window, 4)
+        self.cuts = np.array([-0.6744897501960817, 0.0, 0.6744897501960817])
+
+    def level(self, x):
+        return np.searchsorted(self.cuts, x).astype(float)
+
+    def step(self, f, x):
+        return np.concatenate([f[:, 1:], self.level(x)[:, None]], axis=1)
+
+    def path(self, x):
+        q = self.level(x)
+        n, H = q.shape
+        pad = np.concatenate([np.zeros((n, self.window - 1)), q], axis=1)
+        return np.stack([pad[:, i:i + H] for i in range(self.window)], axis=2)
+
+
+class NormGrid(Grid):
+
+    def index(self, f):
+        g = np.sqrt(f[:, 0::2] ** 2 + f[:, 1::2] ** 2)
+        return Grid.index(self, g)
+
+
+class EwmaNorm:
+    uses_y = True
+
+    def __init__(self, lams=(0.7, 0.95), hi=9.0, nb=24):
+        self.lams = np.repeat(np.asarray(lams), 2)
+        self.sd = np.sqrt((1 - self.lams) / (1 + self.lams))
+        self.grid = NormGrid([0.0, 0.0], [hi, hi], [nb, nb])
+
+    def init(self, n):
+        return np.zeros((n, 4))
+
+    def step(self, f, x, y):
+        z = np.stack([x, y, x, y], axis=1)
+        e = f * self.sd
+        e = self.lams * e + (1 - self.lams) * z
+        return e / self.sd
+
+    def path(self, x, y):
+        cols = [detect.ewma(v, l) for v, l in zip((x, y, x, y), self.lams)]
+        return np.stack(cols, axis=2)
 
 
 def train(feat, c, rho, mus, pis, seed, n_env=2048, n_steps=8000, tail=40,
